@@ -1,0 +1,39 @@
+name: Build and test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-password
+          MYSQL_ROOT_HOST: "%"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s --health-timeout=4s --health-retries=20
+    env:
+      TEST_DATABASE_URL: mysql://root:ci-root-password@127.0.0.1:3306/publications_test
+      E2E_DATABASE_URL: mysql://root:ci-root-password@127.0.0.1:3306/publications_e2e
+      BOOTSTRAP_ADMIN_EMAIL: admin@staff.example.test
+      BOOTSTRAP_ADMIN_PASSWORD: synthetic-ci-admin-password
+      BOOTSTRAP_REVIEWER_PASSWORD: synthetic-ci-review-password
+      SEED_DEMO: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          mysql --protocol=tcp -h 127.0.0.1 -u root -pci-root-password -e 'CREATE DATABASE publications_test; CREATE DATABASE publications_e2e;'
+          DATABASE_URL="$TEST_DATABASE_URL" npm run db:migrate
+          DATABASE_URL="$E2E_DATABASE_URL" npm run db:migrate
+          DATABASE_URL="$E2E_DATABASE_URL" npm run db:seed
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

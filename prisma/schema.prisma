@@ -1,0 +1,167 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+enum Role {
+  ADMIN
+  EDITOR
+  APPROVER
+  DISTRIBUTOR
+  AUDITOR
+}
+enum Kind {
+  INTERNAL
+  EXTERNAL
+}
+enum Audience {
+  INTERNAL_ONLY
+  INTERNAL_AND_EXTERNAL
+}
+enum PublicationStatus {
+  DRAFT
+  REVIEW
+  APPROVED
+  REJECTED
+  SCHEDULED
+}
+enum JobStatus {
+  PENDING
+  CLAIMED
+  SUBMITTING
+  SIMULATED
+  ACCEPTED
+  FAILED
+  UNCERTAIN
+  SKIPPED
+}
+model User {
+  id String @id @default(uuid())
+  email String @unique @db.VarChar(254)
+  name String
+  passwordHash String
+  role Role
+  active Boolean @default(true)
+  sessions Session[]
+}
+model Session {
+  id String @id @db.Char(64)
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  csrf String @db.Char(64)
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+model Contact {
+  id String @id @default(uuid())
+  email String @unique @db.VarChar(254)
+  name String
+  organisation String @default("")
+  kind Kind
+  active Boolean @default(true)
+  consent Boolean @default(false)
+  unsubscribeToken String @unique @db.Char(64)
+  unsubscribedAt DateTime?
+  groups Membership[]
+  jobs EmailJob[]
+}
+model DistributionGroup {
+  id String @id @default(uuid())
+  name String @unique
+  members Membership[]
+}
+model Membership {
+  groupId String
+  contactId String
+  group DistributionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  @@id([groupId, contactId])
+}
+model Template {
+  id String @id @default(uuid())
+  name String @unique
+  subject String
+  body String @db.Text
+}
+model Publication {
+  id String @id @default(uuid())
+  title String
+  category String @default("General")
+  subject String
+  body String @db.Text
+  audience Audience @default(INTERNAL_ONLY)
+  status PublicationStatus @default(DRAFT)
+  authorId String
+  reviewedBy String?
+  reviewNote String?
+  scheduledAt DateTime?
+  paused Boolean @default(false)
+  cancelled Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  revision Int @default(0)
+  assets Asset[]
+  jobs EmailJob[]
+}
+enum AssetPlacement {
+  ATTACHMENT
+  INLINE
+  BOTH
+}
+model Asset {
+  id String @id @default(uuid())
+  publicationId String
+  publication Publication @relation(fields: [publicationId], references: [id])
+  filename String
+  mediaType String @default("application/pdf")
+  placement AssetPlacement @default(ATTACHMENT)
+  content Bytes? @db.LongBlob
+  storageKey String?
+}
+model EmailJob {
+  id String @id @default(uuid())
+  publicationId String
+  publication Publication @relation(fields: [publicationId], references: [id])
+  contactId String
+  contact Contact @relation(fields: [contactId], references: [id])
+  email String @db.VarChar(254)
+  status JobStatus @default(PENDING)
+  availableAt DateTime
+  leaseUntil DateTime?
+  owner String?
+  attempts Int @default(0)
+  lastCode String?
+  provider String?
+  mode String @default("simulate")
+  updatedAt DateTime @updatedAt
+  @@unique([publicationId, email])
+  @@index([status, availableAt])
+  @@index([status, leaseUntil])
+}
+model Setting {
+  id Int @id
+  provider String @default("smtp")
+  perMinute Int @default(10)
+  perDay Int @default(1152)
+  perHour Int @default(48)
+  perInterval Int @default(24)
+  intervalMinutes Int @default(30)
+  maxAttempts Int @default(4)
+  paused Boolean @default(false)
+}
+model SendPermit {
+  id String @id @default(uuid())
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+}
+model AuditLog {
+  id String @id @default(uuid())
+  actorId String?
+  action String
+  targetId String
+  detail Json?
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+}
